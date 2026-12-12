@@ -1,0 +1,50 @@
+# Build products and release bundles
+/windows/bin/
+/windows/obj/
+/build/
+/dist/
+/backups/
+*.exe
+*.pdb
+*.ilk
+*.zip
+*.7z
+
+# Local registration and settings
+/.agents/plugins/marketplace.json
+/windows/preferences.json
+/windows/preferences.json.new
+node_modules/
+.npm/
+
+# Private data and runtime files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.log
+*.jsonl
+*.jsonl.zst
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.db
+*.db-*
+/sessions/
+/archived_sessions/
+/docs/codex-progress/
+
+# Local editors
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.tmp
+*.bak

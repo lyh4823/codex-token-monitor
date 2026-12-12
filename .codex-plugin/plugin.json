@@ -1,0 +1,17 @@
+{
+  "name": "codex-token-monitor",
+  "version": "0.6.0",
+  "description": "在输入框下方自定义常显指标，查看最近响应、本轮和会话用量、缓存趋势、上下文与压缩历史。支持缓存骤降及容量提醒。",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Token 监测",
+    "shortDescription": "输入框常显缓存命中率、Token 用量与轮数步数",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive"
+    ],
+    "logo": "./assets/meter.png",
+    "composerIcon": "./assets/meter.png",
+    "defaultPrompt": "打开当前聊天的 Token 监测面板。"
+  }
+}

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" role="img" aria-labelledby="title desc">
+  <title id="title">Codex Token Monitor 功能示意</title>
+  <desc id="desc">悬停显示最近响应、本轮和会话统计、缓存趋势及上下文余量。底部显示输入框工具栏中的常显指标。全部读数均为示例。</desc>
+  <style>
+    text {font: 16px "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; fill: #d6e6e3}
+    .sub {fill:#a0b5b1; font-size:14px} .heading {font-weight:bold; fill:#effffb}
+    .accent {fill:#83e2bc} .figure {font:16px Consolas,monospace}
+    .number {text-anchor:end; font-variant-numeric:tabular-nums}
+  </style>
+  <rect width="960" height="440" rx="22" fill="#101b1a"/>
+  <g transform="translate(48 46)">
+    <text y="19" class="accent" style="font-size:15px;letter-spacing:2px">WINDOWS  /  0.6.0</text>
+    <text y="71" class="heading" style="font-size:31px">用量随会话更新</text>
+    <text y="113">直接在输入框下方查看累计用量。</text>
+    <text y="145">悬停查看本轮消耗、缓存和上下文。</text>
+    <path d="M0 182H306" stroke="#2c423e"/>
+    <text y="224" class="accent">右键切换模式</text>
+    <text y="256" class="sub">精简　 /　 标准　 /　 详细</text>
+  </g>
+  <g transform="translate(433 22)">
+    <rect width="480" height="296" rx="17" fill="#1e302e" stroke="#33514b"/>
+    <text x="24" y="34" class="heading">8 轮　53 步</text>
+    <text x="454" y="33" class="sub number">示例数据</text>
+    <path d="M24 48H456M24 153H456M24 235H456" stroke="#38504b"/>
+    <g class="number">
+      <text x="207" y="75" class="sub">最近响应</text>
+      <text x="322" y="75" class="sub">本轮</text>
+      <text x="454" y="75" class="sub">整个会话</text>
+      <text x="207" y="106" class="figure">35.2K</text>
+      <text x="322" y="106" class="figure">210K</text>
+      <text x="454" y="106" class="figure">1.24M</text>
+      <text x="207" y="135" class="figure accent">97.2%</text>
+      <text x="322" y="135" class="figure accent">95.6%</text>
+      <text x="454" y="135" class="figure accent">96.38%</text>
+    </g>
+    <text x="24" y="106">用量 / tok</text><text x="24" y="135">缓存命中率</text>
+    <text x="24" y="182" class="heading">缓存趋势</text><text x="454" y="182" class="sub number">近 5 步　95.4%　　 近 10 步　94.8%</text>
+    <path d="M35 220V202M57 220V200M79 220V204M101 220V198M123 220V202M145 220V201M167 220V199M189 220V202M211 220V201M233 220V198" stroke="#83e2bc" stroke-width="14"/>
+    <text x="454" y="217" class="sub number">由旧到新</text>
+    <text x="24" y="262">上下文　64.6K / 258.4K</text>
+    <text x="454" y="262" class="accent number">剩余 75%</text>
+    <path d="M26 278H454" stroke="#395750" stroke-width="5" stroke-linecap="round"/>
+    <path d="M26 278H133" stroke="#83e2bc" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(32 341)">
+    <rect width="896" height="71" rx="19" fill="#20312f" stroke="#3c5450"/>
+    <path d="M25 35H43M34 26V44" stroke="#a7beba" stroke-width="2" stroke-linecap="round"/>
+    <text x="66" y="41">访问权限 ⌄</text>
+    <text x="240" y="41" class="accent">总缓存命中率 96.38%</text>
+    <text x="414" y="41">·　累计 1.24M tok　·　8 轮 53 步</text>
+    <path d="M682 41A10 10 0 1 1 698 41 M690 35L695 30" fill="none" stroke="#83e2bc" stroke-width="2.5" stroke-linecap="round"/>
+    <text x="738" y="41">选择模型 ⌄</text><circle cx="861" cy="35" r="17" fill="#d1e7e2"/>
+    <path d="M861 43V27M854 34L861 27L868 34" fill="none" stroke="#172421" stroke-width="2.4" stroke-linecap="round"/>
+  </g>
+</svg>

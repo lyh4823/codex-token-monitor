@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="name">
+  <title id="name">Token Monitor</title>
+  <rect x="3" y="3" width="122" height="122" rx="30" fill="#103832"/>
+  <g fill="none" stroke-width="10" stroke-linecap="round">
+    <path d="M29.5956 94.0902 A42 42 0 0 1 85 33.6269" stroke="#87efc8"/>
+    <path d="M91.5545 38.3022 A42 42 0 0 1 98.4044 94.0902" stroke="#458479" stroke-linecap="butt"/>
+    <path d="M64 70 88 52" stroke="#ebfff9" stroke-width="8"/>
+  </g>
+  <circle cx="64" cy="70" r="10" fill="#ebfff9"/>
+  <path d="M52 98H76" stroke="#87efc8" stroke-width="7" stroke-linecap="round"/>
+</svg>
