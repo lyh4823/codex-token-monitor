@@ -9,7 +9,7 @@
   </style>
   <rect width="960" height="440" rx="22" fill="#101b1a"/>
   <g transform="translate(48 46)">
-    <text y="19" class="accent" style="font-size:15px;letter-spacing:2px">WINDOWS  /  0.6.0</text>
+    <text y="19" class="accent" style="font-size:15px;letter-spacing:2px">WINDOWS  /  0.6.1</text>
     <text y="71" class="heading" style="font-size:31px">用量随会话更新</text>
     <text y="113">直接在输入框下方查看累计用量。</text>
     <text y="145">悬停查看本轮消耗、缓存和上下文。</text>

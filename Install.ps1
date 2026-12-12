@@ -88,7 +88,7 @@ try {
     & $cli plugin add 'codex-token-monitor@local-codex-meters'
     if ($LASTEXITCODE -ne 0) { throw 'Codex 未能启用 Token 监测。' }
     & (Join-Path $PSScriptRoot 'windows\Autostart.ps1') -Mode Restart
-    Write-Output '安装完成。悬停输入框下方的常显条查看详情，右键常显条或托盘图标切换模式和调整设置。'
+    Write-Output '安装完成。监测器会随 Codex 桌面应用启停。右键托盘图标或常显条可设置或退出监测器。'
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1

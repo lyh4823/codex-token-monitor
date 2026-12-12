@@ -42,6 +42,7 @@ function Get-Meters {
 }
 function Stop-Meter {
     $processes = @(Get-Meters)
+    if (-not $processes.Count) { return }
     $event = $null
     try {
         $event = [Threading.EventWaitHandle]::OpenExisting('Local\CodexTokenMonitor.Stop.v2.' + $sid)
@@ -65,7 +66,7 @@ function Wait-Meter {
     return $null
 }
 if ($Mode -eq 'Status') {
-    [pscustomobject]@{ExpectedVersion=$version;Executable=$exe;Processes=@(Get-Meters | ForEach-Object {
+    [pscustomobject]@{ExpectedVersion=$version;Executable=$exe;Triggers=@($task.Triggers | ForEach-Object { $_.CimClass.CimClassName });LegacyRun=[bool]$ours;Processes=@(Get-Meters | ForEach-Object {
         @{Pid=$_.ProcessId;Path=$_.ExecutablePath;Version=[Diagnostics.FileVersionInfo]::GetVersionInfo($_.ExecutablePath).ProductVersion}
     })} | ConvertTo-Json -Depth 4
     return
@@ -76,7 +77,7 @@ if ($Mode -eq 'Disable' -or $Mode -eq 'Stop') {
         if ($ours) { Remove-ItemProperty -LiteralPath $runKey -Name $runName }
     }
     Stop-Meter
-    Write-Output $(if ($Mode -eq 'Disable') { '已关闭 Token 悬浮监测和自动启动。' } else { '监测器已正常退出，自动启动设置保留。' })
+    Write-Output $(if ($Mode -eq 'Disable') { '已退出监测器并取消跟随 Codex 启动。' } else { '监测器已正常退出，保留跟随 Codex 启动设置。' })
     return
 }
 $node = (Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
@@ -84,49 +85,71 @@ if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw ('缺少程序 ' 
 $exeVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion
 if ($exeVersion -ne $version) { throw ('程序版本与插件清单不一致：' + $exeVersion + ' / ' + $version) }
 $arg = '"' + $node + '"'
-$meters = @(Get-Meters)
-$needsRestart = $Mode -eq 'Restart' -or @($meters | Where-Object { $_.ExecutablePath -ne $exe }).Count -gt 0
-if ($needsRestart) { Stop-Meter }
-$sameTask = $task -and $task.Actions[0].Execute -eq $exe -and $task.Actions[0].Arguments -eq $arg -and
-    $task.Settings.Enabled -and ($task.Triggers | Where-Object { $_.Enabled -and $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' })
-$registered = [bool]$sameTask
-try {
-    if (-not $sameTask) {
-        try {
-            $action = New-ScheduledTaskAction -Execute $exe -Argument $arg -WorkingDirectory $pluginRoot
-            $trigger = New-ScheduledTaskTrigger -AtLogOn -User $sid
-            $principal = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
-            $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-            Register-ScheduledTask -TaskName $name -TaskPath '\' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Codex Token Monitor foreground composer indicator' -Force | Out-Null
-            $registered = $true
-        } catch {
-            if ($task) { throw }
-            $newTask = Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue
-            if (Test-MeterTask $newTask) { Unregister-ScheduledTask -TaskName $name -TaskPath '\' -Confirm:$false }
-        }
-    }
-    if ($registered) {
-        if ($ours) { Remove-ItemProperty -LiteralPath $runKey -Name $runName }
-        $active = @(Get-Meters | Where-Object { $_.ExecutablePath -eq $exe })
-        if (-not $active.Count) { Start-ScheduledTask -TaskName $name -TaskPath '\' }
-    } else {
-        if (-not (Test-Path -LiteralPath $runKey)) { [void](New-Item -Path $runKey) }
-        New-ItemProperty -LiteralPath $runKey -Name $runName -Value ('"' + $exe + '" ' + $arg) -PropertyType String -Force | Out-Null
-        Start-Process -FilePath $exe -ArgumentList $arg -WorkingDirectory $pluginRoot -WindowStyle Hidden
-    }
-    $active = Wait-Meter
-    if (-not $active) {
-        # Task Scheduler can still be settling after the previous process exits.
-        Start-Process -FilePath $exe -ArgumentList $arg -WorkingDirectory $pluginRoot -WindowStyle Hidden
-        $active = Wait-Meter
-    }
-    if (-not $active) { throw '新版监测器未进入运行状态。' }
-    Write-Output ('自动启动已启用，监测器已运行：' + $version + '，PID ' + $active.ProcessId)
-} catch {
-    # Preserve service on a failed upgrade without deleting or reverting source.
-    if ($task -and (Test-Path -LiteralPath $task.Actions[0].Execute -PathType Leaf) -and -not @(Get-Meters).Count) {
-        Start-Process -FilePath $task.Actions[0].Execute -ArgumentList $arg -WorkingDirectory $pluginRoot -WindowStyle Hidden
-        [Console]::Error.WriteLine('新版更新失败，已尝试重新启动原监测程序。')
-    }
-    throw
+# An AppModel activation carries the actual desktop PID. The monitor checks its session
+# and package, then waits for the first real window. No logon or Run fallback.
+$channel = 'Microsoft-Windows-AppModel-Runtime/Admin'
+$query = "*[System[Provider[@Name='Microsoft-Windows-AppModel-Runtime'] and EventID=201] and EventData[Data[@Name='ApplicationName']='OpenAI.Codex_2p2nqsd0c76g0!App']]"
+$subscription = "<QueryList><Query Id='0' Path='$channel'><Select Path='$channel'>$query</Select></Query></QueryList>"
+$launchArgs = $arg + ' --launch=$(CodexPid)'
+$pidQuery = "Event/EventData/Data[@Name='ProcessID']"
+function Test-CodexTrigger($item) {
+    if (-not (Test-MeterTask $item) -or @($item.Triggers).Count -ne 1) { return $false }
+    $trigger = $item.Triggers[0]
+    return $item.Settings.Enabled -and $trigger.Enabled -and
+        $trigger.CimClass.CimClassName -eq 'MSFT_TaskEventTrigger' -and
+        $trigger.Subscription -eq $subscription -and
+        @($trigger.ValueQueries).Count -eq 1 -and $trigger.ValueQueries[0].Name -eq 'CodexPid' -and
+        $trigger.ValueQueries[0].Value -eq $pidQuery -and
+        $item.Actions[0].Execute -eq $exe -and $item.Actions[0].Arguments -ceq $launchArgs
 }
+
+$meters = @(Get-Meters)
+if ($Mode -eq 'Restart' -or @($meters | Where-Object { $_.ExecutablePath -ne $exe }).Count -gt 0) { Stop-Meter }
+
+if ($ours) { Remove-ItemProperty -LiteralPath $runKey -Name $runName }
+if (-not (Test-CodexTrigger $task)) {
+    if ($task -and @($task.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' }).Count) {
+        Unregister-ScheduledTask -TaskName $name -TaskPath '\' -Confirm:$false
+    }
+    try {
+        $log = Get-WinEvent -ListLog $channel -ErrorAction Stop
+        if (-not $log.IsEnabled) { throw 'Windows 应用启动事件日志未启用。' }
+        $ns = 'root/Microsoft/Windows/TaskScheduler'
+        $value = New-CimInstance -Namespace $ns -ClassName MSFT_TaskNamedValue -ClientOnly -Property @{
+            Name = 'CodexPid'; Value = $pidQuery
+        }
+        $trigger = New-CimInstance -Namespace $ns -ClassName MSFT_TaskEventTrigger -ClientOnly -Property @{
+            Enabled = $true; Subscription = $subscription
+            ValueQueries = [Microsoft.Management.Infrastructure.CimInstance[]]@($value)
+        }
+        # Client-only instances need the base CIM type for the Windows PowerShell 5.1 binder.
+        $trigger.PSObject.TypeNames.Insert(0, 'Microsoft.Management.Infrastructure.CimInstance#MSFT_TaskTrigger')
+        $action = New-ScheduledTaskAction -Execute $exe -Argument $launchArgs -WorkingDirectory $pluginRoot
+        $principal = New-ScheduledTaskPrincipal -UserId $sid -LogonType Interactive -RunLevel Limited
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances Parallel -ExecutionTimeLimit ([TimeSpan]::Zero)
+        Register-ScheduledTask -TaskName $name -TaskPath '\' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Codex Token Monitor foreground composer indicator' -Force | Out-Null
+        $installed = Get-ScheduledTask -TaskName $name -TaskPath '\'
+        if (-not (Test-CodexTrigger $installed)) { throw '应用启动事件任务不完整。' }
+    } catch {
+        throw ('未能注册 Codex 启动事件。不会改为随 Windows 登录启动。' + $_.Exception.Message)
+    }
+}
+
+# Installing while Codex is closed should leave only the event subscription.
+$pkg = Get-AppxPackage -Name 'OpenAI.Codex' | Where-Object { $_.PackageFamilyName -eq 'OpenAI.Codex_2p2nqsd0c76g0' } | Select-Object -First 1
+if (-not $pkg) { throw '未找到 Microsoft Store 版 Codex。' }
+$app = (Get-AppxPackageManifest -Package $pkg.PackageFullName).Package.Applications.Application | Where-Object Id -eq 'App' | Select-Object -First 1
+$appPath = Join-Path $pkg.InstallLocation $app.Executable
+$open = Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($appPath)) -ErrorAction SilentlyContinue |
+    Where-Object { $_.SessionId -eq $sessionId -and $_.Path -eq $appPath -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+if (-not $open) {
+    Write-Output '已启用跟随启动。下次打开 Codex 桌面应用时开始监测。'
+    return
+}
+$active = @(Get-Meters | Where-Object { $_.ExecutablePath -eq $exe })
+if (-not $active.Count) {
+    Start-Process -FilePath $exe -ArgumentList $arg -WorkingDirectory $pluginRoot -WindowStyle Hidden
+}
+$meter = Wait-Meter
+if (-not $meter) { throw '监测器未能附加到当前 Codex 窗口。' }
+Write-Output ('已启用跟随 Codex 启停。当前版本 ' + $version + '，PID ' + $meter.ProcessId)

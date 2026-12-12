@@ -83,6 +83,8 @@ namespace CodexMeter {
         private readonly string node;
         private readonly JavaScriptSerializer json = new JavaScriptSerializer();
         private Process child;
+        private readonly object childLock = new object();
+        private bool shuttingDown;
         private string duplicateTitle;
         internal UsageReader(string nodePath) { node = nodePath; }
         private void Start() {
@@ -105,7 +107,12 @@ namespace CodexMeter {
         }
         internal Usage Lookup(Frame frame) {
             try {
-                if (child == null || child.HasExited) { Dispose(); Start(); }
+                Process service;
+                lock (childLock) {
+                    if (shuttingDown) throw new ObjectDisposedException("UsageReader");
+                    if (child == null || child.HasExited) { Dispose(); Start(); }
+                    service = child;
+                }
                 // ASCII JSON avoids the Windows console code page for thread names.
                 string hint = null;
                 if (duplicateTitle != null && duplicateTitle == frame.Title && frame.Route == null && frame.Text != null)
@@ -113,20 +120,26 @@ namespace CodexMeter {
                 string input = json.Serialize(new { title = frame.Title, route = frame.Route, hint });
                 var bytes = Encoding.ASCII.GetBytes(Regex.Replace(input, @"[^\u0000-\u007f]", m =>
                     "\\u" + ((int)m.Value[0]).ToString("x4", CultureInfo.InvariantCulture)) + "\n");
-                var pipe = child.StandardInput.BaseStream;
+                var pipe = service.StandardInput.BaseStream;
                 pipe.Write(bytes, 0, bytes.Length); pipe.Flush();
-                var read = child.StandardOutput.ReadLineAsync();
+                var read = service.StandardOutput.ReadLineAsync();
                 if (!read.Wait(2400) || string.IsNullOrEmpty(read.Result)) throw new IOException();
                 var usage = json.Deserialize<Usage>(read.Result) ?? new Usage();
                 duplicateTitle = usage.duplicate ? frame.Title : null;
                 return usage;
             } catch { Dispose(); return new Usage { log = "unreadable" }; }
         }
+        internal void Shutdown() {
+            lock (childLock) { shuttingDown = true; }
+            Dispose();
+        }
         public void Dispose() {
-            var old = child; child = null;
+            Process old;
+            lock (childLock) { old = child; child = null; }
             if (old == null) return;
             try { old.StandardInput.Close(); } catch (IOException) { }
             try { if (!old.HasExited && !old.WaitForExit(180)) old.Kill(); } catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { }
             old.Dispose();
         }
     }

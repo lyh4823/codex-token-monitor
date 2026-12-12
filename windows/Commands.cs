@@ -15,7 +15,11 @@ namespace CodexMeter {
         private readonly ToolStripMenuItem[] modes = new ToolStripMenuItem[3];
         private readonly ToolStripMenuItem visibility, history;
         internal bool Hidden { get; private set; }
-        internal bool DialogOpen { get; private set; }
+        private Form dialogWindow;
+        internal bool DialogOpen { get { return dialogWindow != null; } }
+        internal void CloseDialog() {
+            if (dialogWindow != null) dialogWindow.Close();
+        }
         private Compaction[] events;
         private static Icon LoadIcon() {
             try {
@@ -28,7 +32,7 @@ namespace CodexMeter {
                 }
             } catch { return (Icon)SystemIcons.Information.Clone(); }
         }
-        internal Commands(Func<MeterView> latest, Action changed) {
+        internal Commands(Func<MeterView> latest, Action changed, Action exit) {
             refresh = changed;
             for (int i = 0; i < modes.Length; ++i) {
                 int index = i;
@@ -38,12 +42,12 @@ namespace CodexMeter {
             }
             Menu.Items.Add(new ToolStripSeparator());
             Menu.Items.Add("自定义指标与外观…", null, delegate {
-                DialogOpen = true;
                 try {
                     using (var dialog = new SettingsDialog(Options)) {
+                        dialogWindow = dialog;
                         if (dialog.ShowDialog() == DialogResult.OK) { Options.Save(); refresh(); }
                     }
-                } finally { DialogOpen = false; }
+                } finally { dialogWindow = null; }
             });
             history = new ToolStripMenuItem("压缩历史…");
             history.Click += delegate { ShowHistory(); };
@@ -51,6 +55,8 @@ namespace CodexMeter {
             visibility = new ToolStripMenuItem();
             visibility.Click += delegate { Hidden = !Hidden; refresh(); };
             Menu.Items.Add(visibility);
+            Menu.Items.Add(new ToolStripSeparator());
+            Menu.Items.Add("退出监测器", null, delegate { exit(); }).ToolTipText = "仅退出本次监测，下次启动 Codex 时恢复";
             Menu.Opening += delegate {
                 var current = latest();
                 events = current == null || current.Usage.stats == null ||
@@ -65,10 +71,10 @@ namespace CodexMeter {
         }
         private void ShowHistory() {
             if (events == null) return;
-            DialogOpen = true;
             try {
                 using (var dialog = new Form { Text = "压缩历史 · 从新到旧", StartPosition = FormStartPosition.CenterScreen,
                     Size = new Size(760, 360), MinimizeBox = false }) {
+                    dialogWindow = dialog;
                     var list = new ListBox { Dock = DockStyle.Fill, HorizontalScrollbar = true, IntegralHeight = false,
                         Font = new Font("Microsoft YaHei UI", 10f) };
                     for (int i = events.Length - 1; i >= 0; --i)
@@ -76,7 +82,7 @@ namespace CodexMeter {
                     dialog.Controls.Add(list);
                     dialog.ShowDialog();
                 }
-            } finally { DialogOpen = false; }
+            } finally { dialogWindow = null; }
         }
         public void Dispose() { tray.Visible = false; tray.Dispose(); Menu.Dispose(); icon.Dispose(); }
     }

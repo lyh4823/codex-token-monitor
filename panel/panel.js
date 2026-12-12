@@ -216,7 +216,7 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) clearTimeout(timer); else schedule(0); });
   async function connect() {
     try {
-      const host = await request('ui/initialize', { appInfo: { name: 'codex-token-monitor', version: '0.6.0' },
+      const host = await request('ui/initialize', { appInfo: { name: 'codex-token-monitor', version: '0.6.1' },
         appCapabilities: {}, protocolVersion: '2026-01-26' });
       theme(host?.hostContext); ready = true;
       send({ method: 'ui/notifications/initialized', params: {} }); schedule(150);

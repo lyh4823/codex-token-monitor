@@ -6,7 +6,7 @@
 
 独立开发的非官方工具，与 OpenAI 无隶属关系。监测器在本机读取日志，不需要填写 API Key。
 
-[下载 Windows 版](https://github.com/lyh4823/codex-token-monitor/releases/download/v0.6.0/Codex-Token-Monitor-0.6.0-Windows.zip) · [所有发行版](https://github.com/lyh4823/codex-token-monitor/releases) · [隐私说明](#隐私与数据访问) · [源码构建](#从源码构建) · [更新记录](CHANGELOG.md)
+[Windows 发行包](https://github.com/lyh4823/codex-token-monitor/releases) · [隐私说明](#隐私与数据访问) · [源码构建](#从源码构建) · [更新记录](CHANGELOG.md)
 
 ![常显条和悬停详情示意，使用示例数据](docs/images/overview.svg)
 
@@ -15,11 +15,13 @@
 ## 快速安装
 
 1. 准备 **Microsoft Store 版 Codex** 和 [Node.js 24 或更新版本](https://nodejs.org/)。首次安装 Node.js 后请重新启动 Codex，让宿主能够在 PATH 中找到 `node.exe`。
-2. 在 [v0.6.0 发布页](https://github.com/lyh4823/codex-token-monitor/releases/tag/v0.6.0) 的 Assets 中下载 **`Codex-Token-Monitor-0.6.0-Windows.zip`**。GitHub 自动生成的 Source code 压缩包需要先编译。
+2. 在 [Releases](https://github.com/lyh4823/codex-token-monitor/releases) 的 Assets 中选择对应版本的 **`Codex-Token-Monitor-<版本>-Windows.zip`**。若所需版本尚未发布，可按[源码构建](#从源码构建)编译。GitHub 自动生成的 Source code 包也需要先编译。
 3. 完整解压至当前用户可写且固定的目录。打开其中的 `codex-token-monitor` 文件夹，双击 **安装插件.cmd**。此版本内含未签名的 Windows 程序，也可自行从源码构建。
 4. 将一个本地聊天切到前台。常显条会出现在权限和模型选择之间的空白处。右键常显条调整模式。需要完整整数时，可在支持 MCP Apps 的宿主中请求“打开当前聊天的 Token 监测面板”。
 
-安装脚本会调用 Codex CLI 注册本地插件来源、安装插件并启动常驻程序。在升级时，脚本可能先停止本用户会话内该插件的 Node 服务以释放文件占用。常驻程序通过当前用户的登录计划任务自动启动。计划任务不可用时，安装器可回退到当前用户的 Run 注册表项。请先阅读 [安装脚本](Install.ps1) 和 [自启动脚本](windows/Autostart.ps1)。
+安装脚本会调用 Codex CLI 注册本地插件来源并安装插件。升级时可能先停止本用户会话内该插件的 Node 服务以释放文件占用，并迁移本工具的旧登录启动设置。
+
+监测器通过当前用户的 Windows 计划任务监听 Microsoft Store 版 Codex 桌面应用的启动事件。它在窗口出现后显示托盘图标，不注册 Windows 登录启动项，也不依赖额外的常驻启动器。安装时若 Codex 已打开，会立即接入。若 Codex 已关闭，则等待下次启动。详情见 [安装脚本](Install.ps1) 和 [启动脚本](windows/Autostart.ps1)。
 
 ## 运行条件
 
@@ -46,6 +48,8 @@
 - 所有模式共用字号、文字颜色、间距和鼠标设置。数字使用等宽字体。默认自动配色，提醒颜色优先于自选颜色。偏好保存在插件目录的 `windows/preferences.json` 中。
 - 默认整条悬停可看详情。取消勾选后，仅小仪表触发。为接收右键，默认关闭鼠标穿透。开启穿透后请从托盘打开菜单。
 - 点击 **临时隐藏** 可收起常显条。双击托盘图标或从托盘菜单选择 **恢复常显条**。重启程序也会恢复。隐藏或窗口过窄时，前台聊天仍可采集。
+- **退出监测器** 位于托盘图标和常显条右键菜单的最下方。退出会停止本次桌面采集并移除托盘图标，不会关闭 Codex。下次启动 Codex 时自动恢复。若要立即重新开启，可双击 **启动实时监测.cmd**。
+- 保留任意一个 Codex 窗口时，切换应用或最小化不会退出。关闭最后一个窗口后，监测器会在约 1 至 2 秒内退出。
 - 右键常显条选择 **压缩历史** 可看本聊天的逐次记录。若暂无记录，菜单项呈灰色。侧面板中展开 **压缩历史** 可查看完整数字。
 
 ## 用量口径与提醒
@@ -89,13 +93,13 @@
 - 通过 UI Automation 定位输入框、获取文档标题并读取当前助手可见文字以估算速度。优先按聊天路由和明确的 ID 绑定，随后核对标题。同名聊天可能需要在本机父子进程之间传递最多 320 个可见回复尾部字符，进行内存比对。无法唯一确认时暂停显示读数。
 - 监测器没有主动调用模型、上传聊天正文或发送遥测的逻辑。文字片段不会写入设置文件或 MCP 快照。本地命名管道供当前用户的面板服务读取前台会话标识、状态和速度。
 - MCP 的 `token_snapshot` 与 `open_monitor` 会向调用宿主返回会话 ID、回合 ID、时间、数值及状态。通过聊天发起的操作仍受宿主的上下文和用量规则影响。缺少宿主绑定时可按 ID 选取本机其他会话，请只向可信宿主启用插件。
-- 临时隐藏只收起常显条。要停止常驻采集，双击 **关闭常驻监测.cmd**。提交问题时请勿附带真实会话文件、聊天内容、账号凭据或完整路径。详见 [安全说明](SECURITY.md)。
+- 临时隐藏只收起常显条。要停止采集并取消以后跟随 Codex 启动，双击 **关闭常驻监测.cmd**。提交问题时请勿附带真实会话文件、聊天内容、账号凭据或完整路径。详见 [安全说明](SECURITY.md)。
 
 ## 更新与卸载
 
 - **更新**　完整解压到原安装目录，保留 `windows/preferences.json`，再运行 **安装插件.cmd**。程序按版本保存在 `windows/bin/<版本>/`。若同版本程序正在运行，先关闭常驻监测再覆盖。已打开的旧面板可能需要宿主重新加载。
-- **恢复常驻**　双击 **启动实时监测.cmd**，或运行安装入口。仅隐藏的常显条可通过通知区域图标恢复。
-- **卸载**　先双击 **关闭常驻监测.cmd** 取消自启动并退出，再从 Codex 插件管理中卸载 Token 监测。如不再使用该本地来源，可在宿主中移除 `local-codex-meters`。安装和关闭脚本均不会删除用户的聊天记录。
+- **恢复跟随启动**　双击 **启动实时监测.cmd**，或运行安装入口。仅隐藏的常显条可通过通知区域图标恢复。
+- **卸载**　先双击 **关闭常驻监测.cmd** 取消跟随启动并退出，再从 Codex 插件管理中卸载 Token 监测。如不再使用该本地来源，可在宿主中移除 `local-codex-meters`。安装和关闭脚本均不会删除用户的聊天记录。
 
 ## 从源码构建
 
@@ -106,9 +110,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\windows\BuildOverlay.p
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install.ps1
 ```
 
-默认输出为 `windows/bin/0.6.0/CodexTokenMeter.exe`。源码树与发行包都应保留 `.codex-plugin/plugin.json`、`.mcp.json` 和根目录的两份 JSON 配置。无需创建 `.env` 或提供任何密钥。
+默认输出为 `windows/bin/0.6.1/CodexTokenMeter.exe`。源码树与发行包都应保留 `.codex-plugin/plugin.json`、`.mcp.json` 和根目录的两份 JSON 配置。无需创建 `.env` 或提供任何密钥。
 
 ## 常见问题
+
+**重新打开窗口后没有托盘图标。** 自动跟随依赖 Windows 记录的 Store 应用启动事件。若客户端一直驻留在托盘，仅唤回已有窗口可能不会产生新事件。此时保持 Codex 窗口打开，双击 **启动实时监测.cmd** 可恢复。
 
 **打开聊天后只有仪表或没有文字。** 先检查是否临时隐藏，再尝试加宽 Codex 窗口。若窗口不是 Store 版、正文或工具栏的可访问性结构发生变化，定位可能失效。普通监测无需调试端口。
 

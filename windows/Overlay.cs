@@ -9,14 +9,19 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Codex Token Monitor")]
-[assembly: System.Reflection.AssemblyFileVersion("0.6.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("0.6.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.6.1.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("0.6.1")]
 
 namespace CodexMeter {
     internal static class Native {
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr h, uint flags);
         [DllImport("user32.dll")] internal static extern bool IsIconic(IntPtr window);
+        [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowStyle(IntPtr window, int index);
+        private delegate bool WindowVisitor(IntPtr window, IntPtr data);
+        [DllImport("user32.dll")] private static extern bool EnumWindows(WindowVisitor visitor, IntPtr data);
+        [DllImport("kernel32.dll")] private static extern bool ProcessIdToSessionId(uint pid, out uint session);
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint processId);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr h, StringBuilder text, int capacity);
         [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint id);
@@ -48,6 +53,9 @@ namespace CodexMeter {
             var cls = new StringBuilder(96); GetClassName(h, cls, cls.Capacity);
             if (cls.ToString() != "Chrome_WidgetWin_1") return false;
             uint pid; GetWindowThreadProcessId(h, out pid);
+            return IsCodexProcess(pid);
+        }
+        internal static bool IsCodexProcess(uint pid) {
             var handle = OpenProcess(0x1000, false, pid);
             if (handle == IntPtr.Zero) return false;
             try {
@@ -55,6 +63,27 @@ namespace CodexMeter {
                 return GetPackageFamilyName(handle, ref n, family) == 0 &&
                     string.Equals(family.ToString(), "OpenAI.Codex_2p2nqsd0c76g0", StringComparison.OrdinalIgnoreCase);
             } finally { CloseHandle(handle); }
+        }
+        internal static bool LocalLaunch(uint pid) {
+            uint session;
+            using (var current = Process.GetCurrentProcess()) {
+                return ProcessIdToSessionId(pid, out session) && session == current.SessionId && IsCodexProcess(pid);
+            }
+        }
+        private static bool HostWindow(IntPtr window) {
+            // Minimized top-level windows retain WS_VISIBLE. Exclude tool windows and hidden tray hosts.
+            return window != IntPtr.Zero && IsWindowVisible(window) &&
+                (GetWindowStyle(window, -20) & 0x80) == 0 && IsCodex(window);
+        }
+        internal static IntPtr FindHost(IntPtr previous) {
+            if (HostWindow(previous)) return previous;
+            IntPtr found = IntPtr.Zero;
+            EnumWindows(delegate(IntPtr window, IntPtr data) {
+                if (!HostWindow(window)) return true;
+                found = window;
+                return false;
+            }, IntPtr.Zero);
+            return found;
         }
         internal static void Owner(IntPtr h, IntPtr owner) {
             if (IntPtr.Size == 8) SetOwner64(h, -8, owner); else SetOwner32(h, -8, owner.ToInt32());
@@ -189,13 +218,17 @@ namespace CodexMeter {
         private volatile MeterView latest;
         private Task<MeterView> pending;
         private IntPtr foreground, target;
+        private IntPtr hostWindow;
+        private long nextHostCheck;
+        private bool hostMissing, exiting;
         private Rectangle lastBounds, sampledBounds;
         private long next, idleSince, hoverSince = -1, generation, pendingGeneration;
         private bool readerOpen;
         private Color toolbar;
-        internal MeterContext(string node, EventWaitHandle stopEvent) {
+        internal MeterContext(string node, EventWaitHandle stopEvent, IntPtr host) {
             reader = new UsageReader(node); stop = stopEvent;
-            commands = new Commands(() => latest, RefreshOptions);
+            hostWindow = host;
+            commands = new Commands(() => latest, RefreshOptions, () => exiting = true);
             strip = new Surface(false, commands);
             new SnapshotPipe(() => latest).Start();
             timer.Tick += Tick; timer.Start();
@@ -226,7 +259,19 @@ namespace CodexMeter {
             } catch (Exception) { rate.Clear(); return null; }
         }
         private void Tick(object sender, EventArgs args) {
-            if (stop.WaitOne(0)) { timer.Stop(); ClearView(); ExitThread(); return; }
+            long now = Program.Clock.ElapsedMilliseconds;
+            if (stop.WaitOne(0)) exiting = true;
+            if (!exiting && now >= nextHostCheck) {
+                nextHostCheck = now + 600;
+                hostWindow = Native.FindHost(hostWindow);
+                // Allow a window to be replaced during reload or a multi-window transition.
+                if (hostWindow == IntPtr.Zero && hostMissing) exiting = true;
+                hostMissing = hostWindow == IntPtr.Zero;
+            }
+            if (exiting) {
+                if (commands.DialogOpen) { commands.CloseDialog(); return; }
+                timer.Stop(); ClearView(); ExitThread(); return;
+            }
             // Windows can destroy owned handles when the last Codex window closes.
             if (commands.Menu.Visible || commands.DialogOpen) {
                 tip.Dismiss(); hoverSince = -1;
@@ -236,7 +281,6 @@ namespace CodexMeter {
             }
             if (strip.IsDisposed) strip = new Surface(false, commands);
             if (tip.IsDisposed) tip = new Surface(true);
-            long now = Program.Clock.ElapsedMilliseconds;
             var fg = Native.Foreground();
             if (fg != foreground) {
                 foreground = fg; target = Native.IsCodex(fg) ? fg : IntPtr.Zero;
@@ -297,7 +341,7 @@ namespace CodexMeter {
         }
         protected override void ExitThreadCore() {
             timer.Dispose(); tip.Dispose(); strip.Dispose(); commands.Dispose();
-            if (pending == null || pending.IsCompleted) reader.Dispose();
+            reader.Shutdown();
             base.ExitThreadCore();
         }
     }
@@ -305,13 +349,24 @@ namespace CodexMeter {
     internal static class Program {
         internal static readonly Stopwatch Clock = Stopwatch.StartNew();
         [STAThread] private static void Main(string[] args) {
-            if (args.Length != 1 || !System.IO.Path.IsPathRooted(args[0]) || !System.IO.File.Exists(args[0])) return;
-            bool first;
-            using (var mutex = new Mutex(true, @"Local\CodexTokenMonitor.v2." + SnapshotPipe.Sid, out first)) {
-                if (!first) return;
-                using (var stop = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\CodexTokenMonitor.Stop.v2." + SnapshotPipe.Sid)) {
-                    Native.DpiAware(); Application.EnableVisualStyles();
-                    Application.Run(new MeterContext(args[0], stop));
+            if (args.Length < 1 || args.Length > 2 || !System.IO.Path.IsPathRooted(args[0]) || !System.IO.File.Exists(args[0])) return;
+            uint launched = 0;
+            if (args.Length == 2 && (!args[1].StartsWith("--launch=", StringComparison.Ordinal) ||
+                !uint.TryParse(args[1].Substring(9), out launched) || !Native.LocalLaunch(launched))) return;
+            Native.DpiAware();
+            using (var stop = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\CodexTokenMonitor.Stop.v2." + SnapshotPipe.Sid)) {
+                // A Store activation precedes the first window. Never create a tray icon for a background-only launch.
+                IntPtr host;
+                while ((host = Native.FindHost(IntPtr.Zero)) == IntPtr.Zero) {
+                    if (launched == 0 || Clock.ElapsedMilliseconds >= 45000 || !Native.IsCodexProcess(launched) || stop.WaitOne(300)) return;
+                }
+                using (var mutex = new Mutex(false, @"Local\CodexTokenMonitor.v2." + SnapshotPipe.Sid)) {
+                    try { if (!mutex.WaitOne(1200)) return; } catch (AbandonedMutexException) { }
+                    try {
+                        if (stop.WaitOne(0)) return;
+                        Application.EnableVisualStyles();
+                        Application.Run(new MeterContext(args[0], stop, host));
+                    } finally { mutex.ReleaseMutex(); }
                 }
             }
         }
